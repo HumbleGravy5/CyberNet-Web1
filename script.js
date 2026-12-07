@@ -2,110 +2,139 @@ function panelOperativo() {
     return {
         equipos: [],
         historial: [],
+        horarios: [],
+        fechaSeleccionada: new Date().toISOString().split('T')[0],
+        horarioSeleccionado: '09:00 - 10:00',
         totalRecaudado: 0,
         cargando: true,
         mensajeError: '',
+        mensajeExito: '',
+
+        getAuthHeaders() {
+            return {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${localStorage.getItem('token')}`
+            };
+        },
 
         get equiposDisponibles() {
-            return this.equipos.filter(pc => pc.estado === 'Libre').length;
+            return this.equipos.filter(pc => pc.estadoSala === 'Libre').length;
         },
 
         get sesionesActivas() {
-            return this.equipos.filter(pc => pc.estado === 'Ocupado').length;
+            return this.equipos.filter(pc => pc.estadoSala === 'Reservada' || pc.estadoSala === 'En Curso').length;
         },
 
         async init() {
+            if (!localStorage.getItem('token')) {
+                window.location.href = 'login.html';
+                return;
+            }
+
             try {
-                // Si el admin actualizó equipos en localStorage, los usamos; si no, leemos equipos.json
-                const guardados = localStorage.getItem('equiposActualizados');
-                let listaBase = [];
-
-                if (guardados) {
-                    listaBase = JSON.parse(guardados);
-                } else {
-                    const respuesta = await fetch('equipos.json', { cache: 'no-store' });
-                    if (!respuesta.ok) throw new Error("No se encontró equipos.json");
-                    const baseDatos = await respuesta.json();
-                    listaBase = baseDatos.equipos;
+                const respH = await fetch('/api/horarios');
+                if (respH.ok) {
+                    this.horarios = await respH.json();
+                    if (this.horarios.length > 0) this.horarioSeleccionado = this.horarios[0];
                 }
-
-                this.equipos = listaBase.map(pc => {
-                    const estaOcupado = pc.estado.toLowerCase() === 'ocupado';
-                    return {
-                        ...pc,
-                        estado: estaOcupado ? 'Ocupado' : 'Libre',
-                        cliente: estaOcupado ? (pc.cliente || 'Cliente') : '-',
-                        minutos: estaOcupado ? (pc.minutos || 60) : 0,
-                        tiempoTexto: estaOcupado ? `${pc.minutos || 60} min` : '-'
-                    };
-                });
-
+                await this.cargarSala();
             } catch (error) {
-                console.error("Error cargando equipos.json:", error);
-                this.mensajeError = "Error al conectar con equipos.json. Asegúrate de usar Live Server.";
+                console.error("Error al inicializar Panel Operativo:", error);
+                this.mensajeError = "Error al conectar con la API.";
             } finally {
                 this.cargando = false;
             }
         },
 
-        cambiarEstado(pc) {
-            if (pc.estado === 'Libre') {
-                this.iniciar(pc);
-            } else {
-                this.cobrar(pc);
+        async cargarSala() {
+            this.mensajeError = '';
+            try {
+                const params = new URLSearchParams({
+                    fecha: this.fechaSeleccionada,
+                    horario: this.horarioSeleccionado
+                });
+                const resp = await fetch(`/api/operativo/sala?${params}`, {
+                    headers: this.getAuthHeaders()
+                });
+
+                if (resp.status === 401 || resp.status === 403) {
+                    this.cerrarSesion();
+                    return;
+                }
+                if (!resp.ok) throw new Error("Error al cargar sala.");
+
+                const data = await resp.json();
+                this.equipos = data.sala || [];
+                this.totalRecaudado = data.totalRecaudado || 0;
+                this.historial = data.historial || [];
+            } catch (error) {
+                console.error("Error cargando sala:", error);
+                this.mensajeError = "No se pudo cargar el estado de la sala desde MongoDB.";
             }
         },
 
-        iniciar(pc) {
-            const nombreCliente = prompt(`Ingrese el nombre del cliente para ${pc.id_equipo}:`);
+        async iniciarSesion(pc) {
+            this.mensajeError = '';
+            this.mensajeExito = '';
+            const nombreCliente = prompt(
+                `Ingrese el nombre del cliente presencial para ${pc.id_equipo} (${this.horarioSeleccionado}):`,
+                'Cliente Presencial'
+            );
             if (!nombreCliente || nombreCliente.trim() === '') return;
 
-            const minutosInput = prompt("Ingrese el tiempo en minutos (Ej: 45):", "60");
-            if (minutosInput === null) return;
-            const minutos = parseInt(minutosInput) || 60;
-
-            pc.cliente = nombreCliente.trim();
-            pc.minutos = minutos;
-            pc.tiempoTexto = `${minutos} min`;
-            pc.estado = 'Ocupado';
+            try {
+                const resp = await fetch('/api/operativo/iniciar', {
+                    method: 'POST',
+                    headers: this.getAuthHeaders(),
+                    body: JSON.stringify({
+                        equipo: pc.id_equipo,
+                        clienteNombre: nombreCliente.trim(),
+                        fecha: this.fechaSeleccionada,
+                        horario: this.horarioSeleccionado
+                    })
+                });
+                const data = await resp.json();
+                if (!resp.ok) {
+                    this.mensajeError = data.error || 'No se pudo iniciar la sesión.';
+                    return;
+                }
+                this.mensajeExito = data.mensaje;
+                await this.cargarSala();
+            } catch (error) {
+                this.mensajeError = 'Error de conexión al iniciar sesión.';
+            }
         },
 
-        cobrar(pc) {
-            const costoTiempo = Math.round((pc.precio / 60) * pc.minutos);
+        async cobrarReserva(pc, metodoPago) {
+            if (!pc.reserva) return;
+            this.mensajeError = '';
+            this.mensajeExito = '';
 
-            const extraInput = prompt(
-                `Cobro para ${pc.cliente} en ${pc.id_equipo}\n` +
-                `Tiempo: ${pc.tiempoTexto} ($${costoTiempo})\n\n` +
-                `Ingrese monto por equipos extra (o deje 0):`,
-                "0"
-            );
-            if (extraInput === null) return;
-
-            const montoExtra = parseInt(extraInput) || 0;
-            const totalPagar = costoTiempo + montoExtra;
-
-            this.totalRecaudado += totalPagar;
-
-            this.historial.push({
-                cliente: pc.cliente,
-                computador: `${pc.id_equipo} (${pc.tipo})`,
-                tiempo: pc.tiempoTexto,
-                extra: montoExtra > 0 ? `$${montoExtra}` : 'Ninguno',
-                total: totalPagar
-            });
-
-            pc.cliente = '-';
-            pc.minutos = 0;
-            pc.tiempoTexto = '-';
-            pc.estado = 'Libre';
+            try {
+                const resp = await fetch(`/api/operativo/cobrar/${pc.reserva._id}`, {
+                    method: 'POST',
+                    headers: this.getAuthHeaders(),
+                    body: JSON.stringify({ metodoPago })
+                });
+                const data = await resp.json();
+                if (!resp.ok) {
+                    this.mensajeError = data.error || 'No se pudo cobrar la reserva.';
+                    return;
+                }
+                this.mensajeExito = data.mensaje;
+                await this.cargarSala();
+            } catch (error) {
+                this.mensajeError = 'Error de conexión al cobrar.';
+            }
         },
 
         cerrarSesion() {
+            localStorage.removeItem('token');
             localStorage.removeItem('usuarioActivo');
+            window.location.href = 'login.html';
         }
     };
 }
-
 
 document.addEventListener('DOMContentLoaded', () => {
     const botonMenu = document.getElementById('botonMenu');

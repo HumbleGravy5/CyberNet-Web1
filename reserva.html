@@ -34,13 +34,13 @@
     <br>
 
     <div x-data="{ mostrarAyuda: false }" style="margin-bottom: 20px; text-align: center;">
-    <button @click="mostrarAyuda = !mostrarAyuda" style="padding: 10px; background-color: #503923; color: white; border: none; border-radius: 5px; cursor: pointer;">
-        Instrucciones de Reserva
-    </button>
-    <div x-show="mostrarAyuda" style="margin-top: 10px; padding: 15px; background-color: white; border: 1px solid #ccc; border-radius: 5px; display: none;">
-        <p>Busca el equipo que necesites por ID o categoría. Solo puedes reservar equipos en estado "disponible" que no superen tu saldo actual.</p>
+        <button @click="mostrarAyuda = !mostrarAyuda" style="padding: 10px; background-color: #503923; color: white; border: none; border-radius: 5px; cursor: pointer;">
+            Instrucciones de Reserva
+        </button>
+        <div x-show="mostrarAyuda" style="margin-top: 10px; padding: 15px; background-color: white; border: 1px solid #ccc; border-radius: 5px; display: none;">
+            <p>Busca el equipo que necesites por ID o categoría. Solo puedes reservar equipos en estado "disponible" dentro de la fecha y horario seleccionados.</p>
+        </div>
     </div>
-</div>
 
     <main>
         <h2>Reserva de Equipos</h2>
@@ -77,14 +77,27 @@
                 <button type="submit" style="padding: 8px 15px; cursor: pointer;">Recargar Ahora</button>
             </form>
 
-            <!-- Mensaje claro ante envío válido o datos inválidos -->
+            <!-- Mensaje de envío válido o datos inválidos -->
             <p x-show="formRecarga.mensaje !== ''"
                 x-text="formRecarga.mensaje"
                 :style="formRecarga.esError ? 'color: #b00020; background: #ffebee; padding: 8px; border-radius: 4px; font-weight: bold;' : 'color: #1b5e20; background: #e8f5e9; padding: 8px; border-radius: 4px; font-weight: bold;'">
             </p>
         </div>
 
-        <br>
+        <div style="display: flex; gap: 1rem; margin-bottom: 1.5rem; flex-wrap: wrap;">
+            <div>
+                <label for="fechaReserva"><strong>Fecha:</strong></label>
+                <input id="fechaReserva" type="date" x-model="fechaSeleccionada" @change="cargarEquipos()">
+            </div>
+            <div>
+                <label for="horarioReserva"><strong>Horario:</strong></label>
+                <select id="horarioReserva" x-model="horarioSeleccionado" @change="cargarEquipos()">
+                    <template x-for="h in horarios" :key="h">
+                        <option :value="h" x-text="h"></option>
+                    </template>
+                </select>
+            </div>
+        </div>
 
         <h3>Equipos Disponibles para Reserva</h3>
 
@@ -102,12 +115,12 @@
             Cargando computadores...
         </p>
 
-        <!-- Mensaje error si falla el JSON -->
+        <!-- Mensaje error si falla la API -->
         <div x-show="mensajeError !== ''" style="background-color: #ffdddd; color: #a00; padding: 15px; border: 1px solid #a00; border-radius: 5px; margin-bottom: 20px;">
             <strong>Error detectado:</strong> <span x-text="mensajeError"></span>
         </div>
 
-        <!-- Listado dinámico x-for con :key -->
+        <!-- Listado x-for con :key -->
         <div class="contenedor-cajas" x-show="!cargando && mensajeError === ''">
 
             <template x-for="pc in equiposFiltrados" :key="pc.id_equipo">
@@ -147,6 +160,37 @@
             </div>
 
         </div>
+
+        <!-- Mensaje de estado de reservas -->
+        <p x-show="mensajeReserva !== ''"
+           x-text="mensajeReserva"
+           :style="esErrorReserva ? 'color: #b00020; background: #ffebee; padding: 10px; border-radius: 4px; font-weight: bold;' : 'color: #1b5e20; background: #e8f5e9; padding: 10px; border-radius: 4px; font-weight: bold;'">
+        </p>
+
+        <hr>
+        <h3>Mis Reservas Guardadas</h3>
+        <p x-show="!cargando && misReservas.length === 0" style="color: gray;">
+            Aún no tienes reservas registradas.
+        </p>
+        <div class="contenedor-cajas" x-show="misReservas.length > 0">
+            <template x-for="res in misReservas" :key="res._id">
+                <div class="caja-pc">
+                    <h4 x-text="res.equipo"></h4>
+                    <p>Categoría: <strong x-text="res.tipo"></strong></p>
+                    <p>Fecha: <strong x-text="res.fecha"></strong></p>
+                    <p>Horario: <strong x-text="res.horario"></strong></p>
+                    <p>Valor: $<span x-text="res.precio"></span></p>
+                    <p>Estado: <strong x-text="res.estado"></strong></p>
+                    <button
+                        x-show="res.estado !== 'Cobrada'"
+                        @click="cancelarReserva(res._id)"
+                        style="background: #b00020; color: white; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer;">
+                        Cancelar Reserva
+                    </button>
+                </div>
+            </template>
+        </div>
+
     </main>
 
     <footer>

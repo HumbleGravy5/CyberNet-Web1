@@ -7,7 +7,7 @@
     <!-- Fuentes de Google -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css">
 
     <!-- 1. Lógica JS -->
@@ -20,96 +20,156 @@
 
     <header>
         <h1>CyberNet</h1>
-        <div>
-            <a href="admin.html" style="color: #ffd900; margin-right: 15px;">Vista Administrador</a>
-            <a href="index.html" style="color: red;" @click="cerrarSesion()">Cerrar Sesión</a>
+        <div class="header-acciones">
+            <a href="admin.html" class="btn-nav-dorado">Vista Administrador</a>
+            <a href="index.html" class="btn-nav-salir" @click="cerrarSesion()">Cerrar Sesión</a>
         </div>
     </header>
 
-    <br>
-
     <main>
 
-        <h2>Panel Operativo</h2>
-        <hr>
-
-        <!-- Resumen de equipos y sesiones -->
-        <div>
-            <h3>Equipos Disponibles: <span style="color: green;" x-text="equiposDisponibles"></span></h3>
-            <h3>Sesiones Activas: <span style="color: rgb(24, 47, 175);" x-text="sesionesActivas"></span></h3>
-            <h3>Total Recaudado Hoy: $<span x-text="totalRecaudado"></span></h3>
+        <div class="titulo-seccion">
+            <h2>Panel Operativo</h2>
         </div>
 
-        <br>
+        <!-- Resumen de equipos y sesiones -->
+        <div class="resumen-grid">
+            <div class="stat-card stat-disponibles">
+                <h3>
+                    Equipos Disponibles
+                    <span class="stat-valor" x-text="equiposDisponibles"></span>
+                </h3>
+            </div>
 
-        <h3>Estado de Computadores en Sala</h3>
+            <div class="stat-card stat-activas">
+                <h3>
+                    Sesiones Activas
+                    <span class="stat-valor" x-text="sesionesActivas"></span>
+                </h3>
+            </div>
 
-        <p x-show="cargando" style="color: gray; font-style: italic;">Cargando equipos desde servicios.json...</p>
-        <p x-show="mensajeError !== ''" x-text="mensajeError" style="color: red; font-weight: bold;"></p>
+            <div class="stat-card stat-recaudado">
+                <h3>
+                    Total Recaudado Hoy
+                    <span class="stat-valor">$<span x-text="totalRecaudado"></span></span>
+                </h3>
+            </div>
+        </div>
+
+        <!-- Selector de Fecha y Horario -->
+        <div style="display: flex; gap: 1rem; margin: 1.5rem 0; flex-wrap: wrap; align-items: center;">
+            <div>
+                <label for="fechaOperativo"><strong>Fecha:</strong></label>
+                <input id="fechaOperativo" type="date" x-model="fechaSeleccionada" @change="cargarSala()">
+            </div>
+            <div>
+                <label for="horarioOperativo"><strong>Bloque Horario:</strong></label>
+                <select id="horarioOperativo" x-model="horarioSeleccionado" @change="cargarSala()">
+                    <template x-for="h in horarios" :key="h">
+                        <option :value="h" x-text="h"></option>
+                    </template>
+                </select>
+            </div>
+        </div>
+
+        <h3 class="subtitulo-bloque">Estado de Computadores en Sala</h3>
+
+        <p x-show="cargando" class="estado-carga">Cargando equipos desde MongoDB...</p>
+        <p x-show="mensajeError !== ''" x-text="mensajeError" class="mensaje-error-global"></p>
+        <p x-show="mensajeExito !== ''" x-text="mensajeExito" style="color: #1b5e20; font-weight: 600; margin-bottom: 1rem;"></p>
 
         <!-- Listado dinámico de computadores -->
         <div class="contenedor-cajas" x-show="!cargando">
 
             <template x-for="pc in equipos" :key="pc.id_equipo">
 
-                <!-- Si el estado es 'Ocupado', aplica la clase 'fondo-cafe' -->
-                <div class="caja-pc" :class="{ 'fondo-cafe': pc.estado === 'Ocupado' }">
+                <!-- Si está Reservada o En Curso, aplica la clase 'fondo-cafe' -->
+                <div class="caja-pc" :class="{ 'fondo-cafe': pc.estadoSala === 'Reservada' || pc.estadoSala === 'En Curso' }">
 
-                    <h4><span x-text="pc.id_equipo"></span> (<span x-text="pc.tipo"></span>)</h4>
+                    <div>
+                        <h4>
+                            <span x-text="pc.id_equipo"></span>
+                            <small style="font-weight: 600; color: #665c54;" x-text="pc.tipo"></small>
+                        </h4>
 
-                    <p>Cliente: <span x-text="pc.cliente"></span></p>
-                    <p>Tiempo: <span x-text="pc.tiempoTexto"></span></p>
-                    <p>Valor Hora: $<span x-text="pc.precio"></span></p>
+                        <div class="pc-info">
+                            <p>Cliente: <span x-text="pc.reserva ? pc.reserva.clienteNombre : '-'"></span></p>
+                            <p>Horario: <span x-text="pc.reserva ? pc.reserva.horario : '-'"></span></p>
+                            <p>Valor Hora: <span>$<span x-text="pc.precio"></span></span></p>
 
-                    <!-- Estado: Libre (verde) u Ocupado -->
-                    <p>Estado:
-                        <span :class="{ 'texto-verde': pc.estado === 'Libre' }"
-                                style="font-weight: bold;"
-                                x-text="pc.estado">
-                        </span>
-                    </p>
+                            <!-- Estado: Libre (verde), Reservada, En Curso o Mantenimiento -->
+                            <p>Estado:
+                                <span class="estado-pill"
+                                      :class="{ 'texto-verde': pc.estadoSala === 'Libre' }"
+                                      x-text="pc.estadoSala">
+                                </span>
+                            </p>
+                        </div>
+                    </div>
 
-                    <!-- Botón único que cambia en el ciclo: Iniciar -> Cobrar -> Iniciar -->
-                    <button @click="cambiarEstado(pc)"
-                            x-text="pc.estado === 'Libre' ? 'Iniciar' : 'Cobrar'">
+                    <!-- Caso 1: Equipo Libre -> Iniciar sesión presencial -->
+                    <button x-show="pc.estadoSala === 'Libre'"
+                            @click="iniciarSesion(pc)"
+                            class="btn-iniciar">
+                        Iniciar
                     </button>
+
+                    <!-- Caso 2: Equipo en Mantenimiento -->
+                    <button x-show="pc.estadoSala === 'Mantenimiento'"
+                            disabled
+                            style="opacity: 0.6; cursor: not-allowed;">
+                        En Mantenimiento
+                    </button>
+
+                    <!-- Caso 3: Equipo Reservado (web) o En Curso (presencial) -> Cobrar -->
+                    <div x-show="pc.reserva" style="display: flex; flex-direction: column; gap: 0.4rem;">
+                        <button @click="cobrarReserva(pc, 'efectivo')" class="btn-cobrar">
+                            Cobrar Efectivo ($<span x-text="pc.precio"></span>)
+                        </button>
+                        <button x-show="pc.reserva && pc.reserva.origen === 'web'"
+                                @click="cobrarReserva(pc, 'saldo')"
+                                class="btn-cobrar"
+                                style="background-color: #2e7d32;">
+                            Cobrar con Saldo
+                        </button>
+                    </div>
                 </div>
 
             </template>
 
         </div>
 
-        <br><br>
-
         <!-- Historial de Sesiones Finalizadas -->
-        <h3 style="border-bottom: 1px solid black;">Historial de Sesiones Finalizadas</h3>
-        <table border="1" style="width: 100%; text-align: left; background-color: white; border-collapse: collapse;">
-            <thead style="background-color: #1a1a1a; color: white;">
-                <tr>
-                    <th style="padding: 10px;">Cliente</th>
-                    <th style="padding: 10px;">Computador</th>
-                    <th style="padding: 10px;">Tiempo</th>
-                    <th style="padding: 10px;">Servicios Extra</th>
-                    <th style="padding: 10px;">Total Cobrado</th>
-                </tr>
-            </thead>
-            <tbody>
-                <template x-for="(registro, index) in historial" :key="index">
+        <h3 class="subtitulo-bloque">Historial de Sesiones Finalizadas</h3>
+        <div class="table-container">
+            <table>
+                <thead>
                     <tr>
-                        <td style="padding: 8px;" x-text="registro.cliente"></td>
-                        <td style="padding: 8px;" x-text="registro.computador"></td>
-                        <td style="padding: 8px;" x-text="registro.tiempo"></td>
-                        <td style="padding: 8px;" x-text="registro.extra"></td>
-                        <td style="padding: 8px; font-weight: bold;">$<span x-text="registro.total"></span></td>
+                        <th>Cliente</th>
+                        <th>Computador</th>
+                        <th>Horario</th>
+                        <th>Método de Pago</th>
+                        <th>Total Cobrado</th>
                     </tr>
-                </template>
-                <tr x-show="historial.length === 0">
-                    <td colspan="5" style="padding: 10px; text-align: center; color: gray;">
-                        Aún no hay sesiones finalizadas hoy.
-                    </td>
-                </tr>
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                    <template x-for="registro in historial" :key="registro._id">
+                        <tr>
+                            <td x-text="registro.clienteNombre"></td>
+                            <td x-text="registro.equipo"></td>
+                            <td x-text="registro.horario"></td>
+                            <td x-text="registro.metodoPago || 'efectivo'"></td>
+                            <td class="celda-total">$<span x-text="registro.precio"></span></td>
+                        </tr>
+                    </template>
+                    <tr x-show="historial.length === 0">
+                        <td colspan="5" class="celda-vacia">
+                            Aún no hay sesiones finalizadas hoy.
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
 
     </main>
 
