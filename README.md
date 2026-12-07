@@ -7,6 +7,15 @@ Aplicación web full-stack para la administración de un cybercafé, que permite
 - **Aplicación en producción:** `http://54.164.207.243/`
 - **Repositorio:** `https://github.com/HumbleGravy5/CyberNet-Web1`
 
+## Credenciales de Acceso (Evaluación)
+
+Para probar el **Panel Operativo** (`paneldecontrol.html`) y la **Vista Administrador** (`admin.html`), iniciar sesión en `login.html` con la siguiente cuenta:
+
+- **Correo:** `admin`
+- **Contraseña:** `123456`
+
+*(Para probar el flujo de cliente, se puede crear una cuenta nueva directamente desde `registro.html`).*
+
 ---
 
 ## Arquitectura y Tecnologías
@@ -23,6 +32,32 @@ Aplicación web full-stack para la administración de un cybercafé, que permite
   - **Nginx** como servidor web para las vistas estáticas (`/var/www/html`) y proxy inverso redirigiendo `/api/` hacia `http://127.0.0.1:3000`.
   - **PM2** para la ejecución continua y administración del proceso de Express (`cybernet-api`).
   - Variables de entorno y secretos gestionados mediante archivo `.env` en el servidor (excluido del repositorio).
+
+---
+
+## Estructura del Proyecto
+
+```text
+CyberNet-Web1/
+├── backend/
+│   ├── server.js           # API REST en Express, modelos Mongoose y middlewares JWT/roles
+│   ├── package.json        # Dependencias del backend (express, mongoose, bcryptjs, jsonwebtoken)
+│   ├── package-lock.json
+│   └── .env                # Variables de entorno (solo en servidor, excluido en .gitignore)
+├── index.html              # Página de inicio pública
+├── registro.html           # Registro de nuevos clientes
+├── login.html              # Inicio de sesión (clientes y administrador)
+├── login.js                # Lógica de autenticación y almacenamiento del JWT
+├── reserva.html            # Portal de reservas y recarga de saldo de clientes
+├── reserva.js              # Consumo de API protegida para reservas por fecha y horario
+├── paneldecontrol.html     # Panel Operativo (solo administrador)
+├── script.js               # Lógica del Panel Operativo (sesiones presenciales, cobros e historial)
+├── admin.html              # Panel de Administración de tarifas y mantenimiento (solo administrador)
+├── admin.js                # Lógica de actualización de tarifas y estado de equipos
+├── style.css               # Estilos globales de la aplicación
+├── .gitignore              # Exclusión de node_modules y archivos .env
+└── README.md               # Documentación del proyecto
+```
 
 ---
 
@@ -48,6 +83,16 @@ Aplicación web full-stack para la administración de un cybercafé, que permite
 
 ---
 
+## Flujo de Autenticación con JWT
+
+1. **Registro (`POST /api/registro`):** El usuario envía nombre, correo y contraseña. El servidor valida los datos, encripta la contraseña con `bcryptjs` (salt rounds: 10) y guarda el usuario en MongoDB con rol `cliente`.
+2. **Inicio de sesión (`POST /api/login`):** El servidor busca el correo en MongoDB y compara la contraseña con `bcrypt.compare()`. Si es correcta, firma un **JSON Web Token (JWT)** con `JWT_SECRET` y expiración (`JWT_EXPIRES_IN=2h`) incluyendo `{ id, email, rol }`.
+3. **Almacenamiento en el cliente:** El frontend guarda el token en `localStorage` y lo adjunta en cada solicitud protegida mediante la cabecera:
+   `Authorization: Bearer <TOKEN>`
+4. **Validación en cada petición (`autenticarJWT` y `soloAdmin`):** Antes de ejecutar cualquier ruta protegida, el middleware verifica la firma y vigencia del token. Si falta, es inválido o expiró, responde `401 Unauthorized` y el frontend redirige automáticamente a `login.html`. Para rutas administrativas, `soloAdmin` exige además `rol === 'administrador'` (en caso contrario responde `403 Forbidden`).
+
+---
+
 ## Colecciones en MongoDB (`cybernet`)
 
 1. **`usuarios`**: `nombre`, `email`, `password` (hash), `rol` (`cliente` | `administrador`), `saldo`.
@@ -56,6 +101,16 @@ Aplicación web full-stack para la administración de un cybercafé, que permite
 4. **`reservas`**: `usuarioId`, `clienteNombre`, `equipo`, `tipo`, `precio`, `fecha`, `horario`, `origen` (`web` | `operativo`), `estado` (`Reservada` | `En Curso` | `Cobrada` | `Cancelada`), `metodoPago`.
 
 *(Al iniciar por primera vez con colecciones vacías, `server.js` ejecuta automáticamente `inicializarDatosBase()` para cargar las tarifas y equipos iniciales).*
+
+---
+
+## Migración desde Archivos JSON Estáticos (Eliminación de Archivos Legacy)
+
+En la versión anterior del proyecto, los datos se cargaban desde archivos locales estáticos y se simulaban cambios en `localStorage`. Con la migración completa a **Node.js + Express + MongoDB**, dichos archivos fueron eliminados del proyecto por los siguientes motivos:
+
+- **`usuario.json` / `usuarios.json`:** Eliminado por **seguridad**. Mantener credenciales en texto plano en archivos públicos del frontend o en el repositorio expone datos sensibles. Ahora los usuarios se almacenan en MongoDB con contraseñas encriptadas mediante `bcryptjs` y autenticación por JWT.
+- **`equipos.json` y `servicios.json`:** Eliminados para garantizar **persistencia y sincronización en tiempo real**. Anteriormente los cambios de estado o mantenimiento solo se guardaban en `localStorage` del navegador del administrador. Ahora todos los equipos se consultan y actualizan centralmente desde MongoDB (`/api/equipos` y `/api/operativo/sala`).
+- **`tarifas.json`:** Eliminado para evitar **desincronización de precios**. Las tarifas ahora residen en la colección `tarifas` de MongoDB (`/api/tarifas`), permitiendo que cualquier modificación desde `admin.html` actualice inmediatamente los precios de los equipos y el cobro real en `reserva.html` y `paneldecontrol.html`.
 
 ---
 
@@ -90,8 +145,9 @@ Aplicación web full-stack para la administración de un cybercafé, que permite
 
 ---
 
-## Configuración de Variables de Entorno
+## Configuración e Instalación en Servidor (Ubuntu / AWS EC2)
 
+### Variables de Entorno (`backend/.env`)
 Crear el archivo `backend/.env` en el servidor (no subir este archivo a Git):
 
 ```env
@@ -101,22 +157,17 @@ JWT_SECRET=tu_clave_secreta_segura
 JWT_EXPIRES_IN=2h
 ```
 
----
-
-## Instalación y Despliegue en Servidor (Ubuntu / AWS EC2)
-
+### Despliegue
 1. **Instalar dependencias del backend:**
    ```bash
    cd ~/CyberNet-Web1/backend
    npm install
    ```
-
 2. **Iniciar la API con PM2:**
    ```bash
    pm2 start server.js --name cybernet-api
    pm2 save
    ```
-
 3. **Configurar proxy inverso en Nginx (`/etc/nginx/sites-available/default`):**
    ```nginx
    location /api/ {
@@ -131,34 +182,77 @@ JWT_EXPIRES_IN=2h
    sudo nginx -t && sudo systemctl reload nginx
    ```
 
-4. **Promover un usuario registrado a Administrador (opcional para pruebas):**
-   ```bash
-   mongosh cybernet --eval 'db.usuarios.updateOne({ email: "admin@cybernet.cl" }, { $set: { rol: "administrador" } })'
-   ```
-
 ---
 
-## Migración desde Archivos JSON Estáticos (Eliminación de Archivos Legacy)
+## Guía de Pruebas y Verificación
 
-En la versión anterior del proyecto, los datos se cargaban desde archivos locales estáticos y se simulaban cambios en `localStorage`. Con la migración completa a **Node.js + Express + MongoDB**, dichos archivos fueron eliminados del proyecto por los siguientes motivos:
+### 1. Registro e inicio de sesión (datos válidos e inválidos)
+- **Registro inválido (contraseña < 6 caracteres):**
+  ```bash
+  curl -i -X POST [http://54.164.207.243/api/registro](http://54.164.207.243/api/registro) \
+    -H "Content-Type: application/json" \
+    -d '{"nombre":"Test","email":"test@correo.cl","password":"123"}'
+  ```
+  *Resultado esperado:* `400 Bad Request`.
+- **Registro válido:**
+  ```bash
+  curl -i -X POST [http://54.164.207.243/api/registro](http://54.164.207.243/api/registro) \
+    -H "Content-Type: application/json" \
+    -d '{"nombre":"Usuario Prueba","email":"prueba@correo.cl","password":"password123"}'
+  ```
+  *Resultado esperado:* `201 Created` (si se repite el correo, responde `409 Conflict`).
+- **Login inválido (contraseña incorrecta):**
+  ```bash
+  curl -i -X POST [http://54.164.207.243/api/login](http://54.164.207.243/api/login) \
+    -H "Content-Type: application/json" \
+    -d '{"email":"prueba@correo.cl","password":"incorrecta"}'
+  ```
+  *Resultado esperado:* `401 Unauthorized`.
+- **Login válido:**
+  ```bash
+  curl -i -X POST [http://54.164.207.243/api/login](http://54.164.207.243/api/login) \
+    -H "Content-Type: application/json" \
+    -d '{"email":"prueba@correo.cl","password":"password123"}'
+  ```
+  *Resultado esperado:* `200 OK` con el `token` JWT y el perfil público del usuario (sin `password`).
 
-- **`usuario.json` / `usuarios.json`:** Eliminado por **seguridad**. Mantener credenciales en texto plano en archivos públicos del frontend o en el repositorio expone datos sensibles. Ahora los usuarios se almacenan en MongoDB con contraseñas encriptadas mediante `bcryptjs` y autenticación por JWT.
-- **`equipos.json` y `servicios.json`:** Eliminados para garantizar **persistencia y sincronización en tiempo real**. Anteriormente los cambios de estado o mantenimiento solo se guardaban en `localStorage` del navegador del administrador. Ahora todos los equipos se consultan y actualizan centralmente desde MongoDB (`/api/equipos` y `/api/operativo/sala`).
-- **`tarifas.json`:** Eliminado para evitar **desincronización de precios**. Las tarifas ahora residen en la colección `tarifas` de MongoDB (`/api/tarifas`), permitiendo que cualquier modificación desde `admin.html` actualice inmediatamente los precios de los equipos y el cobro real en `reserva.html` y `paneldecontrol.html`.
+### 2. Rechazo de rutas internas sin un JWT válido
+```bash
+curl -i [http://54.164.207.243/api/perfil](http://54.164.207.243/api/perfil)
+curl -i [http://54.164.207.243/api/reservas](http://54.164.207.243/api/reservas)
+curl -i [http://54.164.207.243/api/equipos](http://54.164.207.243/api/equipos)
+```
+*Resultado esperado:* Todas responden `401 Unauthorized` (`Token no proporcionado`).
 
-## Verificación del Flujo Completo
+### 3. Rechazo de un token inválido o vencido
+```bash
+curl -i [http://54.164.207.243/api/perfil](http://54.164.207.243/api/perfil) \
+  -H "Authorization: Bearer token.invalido.o.vencido"
+```
+*Resultado esperado:* `401 Unauthorized` (`Token inválido o vencido`). En el navegador, si se modifica o expira el token en `localStorage`, el sistema cierra la sesión y redirige a `login.html`.
 
-1. Ingresar a `http://54.164.207.243/registro.html` y crear una cuenta de cliente.
-2. Iniciar sesión en `login.html`, recargar saldo y reservar un PC en una fecha y horario específicos.
-3. Recargar la página (`F5`) para comprobar que el saldo, la reserva y el estado `ocupado` del PC persisten en MongoDB.
-4. Iniciar sesión con una cuenta con rol `administrador` para acceder a `paneldecontrol.html` (cobrar la reserva o iniciar sesiones presenciales) y a `admin.html` (modificar tarifas o estados de mantenimiento y verificar que se reflejan inmediatamente en `reserva.html`).
+### 4. Aislamiento de datos privados entre usuarios
+1. Registrar dos cuentas distintas (`usuarioA@correo.cl` y `usuarioB@correo.cl`) desde `registro.html`.
+2. Iniciar sesión con **Usuario A**, recargar saldo y crear una reserva en `reserva.html`.
+3. Cerrar sesión e iniciar sesión con **Usuario B**: verificar que su saldo y su lista de *Mis Reservas Guardadas* están vacíos (no ve los datos de Usuario A).
+4. Intentar cancelar una reserva de Usuario A usando el token de Usuario B:
+   ```bash
+   curl -i -X DELETE [http://54.164.207.243/api/reservas/](http://54.164.207.243/api/reservas/)<ID_RESERVA_USUARIO_A> \
+     -H "Authorization: Bearer <TOKEN_USUARIO_B>"
+   ```
+   *Resultado esperado:* `404 Not Found` (`Reserva no encontrada o no autorizada`).
 
-## Credenciales de Acceso (Evaluación)
+### 5. Persistencia de datos tras reiniciar la API
+1. Crear una reserva en `reserva.html` o modificar una tarifa en `admin.html`.
+2. Reiniciar el proceso de la API en el servidor:
+   ```bash
+   pm2 restart cybernet-api
+   ```
+3. Recargar la página (`Ctrl + F5`).
+*Resultado esperado:* El saldo, las tarifas actualizadas, los estados de mantenimiento y las reservas persisten intactos desde MongoDB.
 
-Para probar el **Panel Operativo** (`paneldecontrol.html`) y la **Vista Administrador** (`admin.html`), iniciar sesión en `login.html` con la siguiente cuenta:
-
-- **Correo:** `admin`
-- **Contraseña:** `123456`
-
-*(Para probar el flujo de cliente, se puede crear una cuenta nueva directamente desde `registro.html`).*
+### 6. Comunicación del frontend publicado con la API mediante Nginx
+1. Abrir `http://54.164.207.243/login.html` en el navegador y presionar `F12` → pestaña **Network (Red)**.
+2. Iniciar sesión y navegar por `reserva.html`, `paneldecontrol.html` y `admin.html`.
+*Resultado esperado:* Todas las peticiones a `/api/*` se realizan hacia `http://54.164.207.243` (puerto 80, sin exponer el puerto 3000) y devuelven `200 OK`, confirmando el proxy inverso de Nginx hacia `127.0.0.1:3000`.
 
